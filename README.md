@@ -1,7 +1,7 @@
 # Andys Motors · Plan de mejora de observabilidad tras el INC-2026-1114
 
-**Evaluación Final Transversal · ADY1103 Monitoreo y Observabilidad · Duoc UC**
-Katalina Inostroza Arancibia · Sección ADY1103_002D · Docente: Andrés Sánchez Ossandón
+**Evaluación Final Transversal · ADY1103 Monitoreo y Observabilidad · Duoc UC**<br>
+Katalina Inostroza Arancibia · Sección ADY1103_002D · Docente: Andrés Sánchez Ossandón<br>
 Rol en el caso: Ingeniera de Observabilidad e Infraestructura
 
 Presentación ejecutiva para la defensa oral (Parte II): [`presentacion/EFT_ADY1103_Presentacion_AndysMotors.pptx`](presentacion/EFT_ADY1103_Presentacion_AndysMotors.pptx)
