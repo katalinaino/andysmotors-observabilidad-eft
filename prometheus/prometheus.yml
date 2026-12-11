@@ -1,0 +1,111 @@
+# =============================================================================
+# prometheus.yml - Andys Motors / plan de mejora INC-2026-1114 (acciones AC-1 y AC-2)
+# -----------------------------------------------------------------------------
+# Prometheus corre en un contenedor con network_mode: host (ver
+# infraestructura/docker-compose.yml). Por eso "localhost" aqui es la propia
+# instancia EC2 y no el contenedor: se llega a cada plataforma por el mismo
+# puerto que publica docker compose del caso, sin depender del nombre de la red
+# de Docker del docente. Si el entorno se reparte en varios servidores (Manual 2)
+# basta con cambiar localhost por la IP privada de cada uno.
+# =============================================================================
+
+global:
+  # 15 s es el compromiso entre detectar rapido y no inflar el TSDB: la falla mas
+  # silenciosa (agenda_silenciosa) se ve en la diferencia de dos contadores, y con
+  # rate() sobre 2m bastan 8 muestras para que la curva sea estable.
+  scrape_interval: 15s
+  # Las reglas (registro y alertas) se evaluan con la misma cadencia.
+  evaluation_interval: 15s
+  # Etiquetas que se agregan a toda serie: identifican el origen si mas adelante
+  # se federa o se envia a un Prometheus central / Amazon Managed Prometheus.
+  external_labels:
+    empresa: andysmotors
+    entorno: laboratorio
+
+# Reglas de registro (perdidas en CLP, SLI) y alertas alineadas a los SLO.
+rule_files:
+  - /etc/prometheus/reglas_andysmotors.yml
+
+scrape_configs:
+  # ---------------------------------------------------------------------------
+  # 1) Las seis plataformas del caso. Un solo job con seis targets: todas usan la
+  #    misma imagen y exponen /metrics igual. La etiqueta "servicio" ya viene en
+  #    cada serie (setDefaultLabels de prom-client), asi que aqui solo se agrega
+  #    "capa", que permite separar en Grafana lo que ve el cliente (borde) de lo
+  #    que pasa adentro (negocio) y de lo que no controlamos (proveedor).
+  # ---------------------------------------------------------------------------
+  - job_name: andys-plataformas
+    metrics_path: /metrics
+    # Si una plataforma tarda mas de 10 s en responder /metrics se marca DOWN
+    # (up == 0) en vez de dejar el scrape colgado.
+    scrape_timeout: 10s
+    static_configs:
+      - targets: ["localhost:8081"]
+        labels: { capa: canal-digital }       # sitio web publico
+      - targets: ["localhost:8082", "localhost:8083", "localhost:8084"]
+        labels: { capa: negocio }             # stock, agenda y CRM
+      - targets: ["localhost:8085"]
+        labels: { capa: transaccional }       # pagos
+      - targets: ["localhost:8086"]
+        labels: { capa: proveedor-externo }   # simula al proveedor de pagos
+    relabel_configs:
+      # "instance" queda con el nombre de la plataforma (web, stock, ...) en
+      # vez de localhost:808X, que no le dice nada a quien mira un panel.
+      - source_labels: [__address__]
+        regex: "localhost:8081"
+        target_label: instance
+        replacement: web
+      - source_labels: [__address__]
+        regex: "localhost:8082"
+        target_label: instance
+        replacement: stock
+      - source_labels: [__address__]
+        regex: "localhost:8083"
+        target_label: instance
+        replacement: agenda
+      - source_labels: [__address__]
+        regex: "localhost:8084"
+        target_label: instance
+        replacement: crm
+      - source_labels: [__address__]
+        regex: "localhost:8085"
+        target_label: instance
+        replacement: pagos
+      - source_labels: [__address__]
+        regex: "localhost:8086"
+        target_label: instance
+        replacement: gateway
+
+  # ---------------------------------------------------------------------------
+  # 2) HAProxy: exporter integrado (frontend "observabilidad" del haproxy.cfg del
+  #    caso). Aporta la vista del balanceador: estado de cada backend y respuestas
+  #    por codigo. Sirve para demostrar el punto ciego del post-mortem: durante
+  #    agenda_silenciosa el borde sigue 100 % verde.
+  # ---------------------------------------------------------------------------
+  - job_name: haproxy
+    static_configs:
+      - targets: ["localhost:8404"]
+        labels: { capa: borde, instance: haproxy }
+
+  # ---------------------------------------------------------------------------
+  # 3) node_exporter: CPU, memoria, disco y red de la instancia EC2 (AC-1).
+  #    Se descartan las familias que no se usan en ningun panel ni regla para
+  #    no pagar almacenamiento por series que nadie mira (criterio FinOps).
+  # ---------------------------------------------------------------------------
+  - job_name: nodo-ec2
+    static_configs:
+      - targets: ["localhost:9100"]
+        labels: { capa: infraestructura, instance: andysmotors-eft-ec2 }
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: "node_(scrape|textfile|arp|bonding|nfs|nfsd|infiniband|ipvs|xfs|zfs|edac|hwmon|powersupply|rapl|thermal|softnet|selinux|timex|udp_queues|cooling|schedstat|entropy)_.*"
+        action: drop
+
+  # ---------------------------------------------------------------------------
+  # 4) El propio Prometheus. Permite medir cuantas series y muestras ingiere,
+  #    dato que usa el dashboard de Costos para dimensionar el almacenamiento.
+  # ---------------------------------------------------------------------------
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+        labels: { capa: observabilidad, instance: prometheus }

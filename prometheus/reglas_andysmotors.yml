@@ -1,0 +1,145 @@
+# =============================================================================
+# reglas_andysmotors.yml - reglas de registro y alertas
+# -----------------------------------------------------------------------------
+# Objetivos de servicio usados (ver README, seccion 2.3):
+#   - Exito de Agenda (confirmados / solicitados) ......... >= 99 %   (mi SLO EP2/EP3)
+#   - Vinculacion CRM (vinculadas / creadas) .............. >= 99 %   (mi SLO EP2/EP3)
+#   - Exito de Pagos (aprobados / procesados) ............. >= 90 %   (mi SLO EP2/EP3)
+#   - Latencia p95 por plataforma ......................... <= 1 s objetivo interno
+#                                                           <= 2 s SLO corporativo
+#   - Disponibilidad tecnica (no 5xx) ..................... >= 99,5 % SLO corporativo
+# Parametros economicos: seccion 4.2 del post-mortem INC-2026-1114.
+# Ventana de 2m: con scrape de 15 s son 8 muestras, suficiente para que rate()
+# no oscile y corta para que la deteccion sea de minutos, no de horas.
+# =============================================================================
+groups:
+  # ---------------------------------------------------------------------------
+  # SLI: se calculan una vez y se reutilizan en paneles y alertas.
+  # ---------------------------------------------------------------------------
+  - name: andys-sli
+    rules:
+      # Peticiones de negocio por segundo (sin /health ni /metrics, que son
+      # trafico de los chequeos y del propio Prometheus y "maquillan" el SLI).
+      - record: andys:peticiones:rate2m
+        expr: sum by (servicio) (rate(http_requests_total{route!~"/health|/metrics"}[2m]))
+      # Respuestas 5xx por segundo.
+      - record: andys:errores_5xx:rate2m
+        expr: sum by (servicio) (rate(http_requests_total{route!~"/health|/metrics",status_code=~"5.."}[2m]))
+      # Disponibilidad tecnica = 1 - 5xx/total. Si no hubo errores la division
+      # no tiene serie: "or" la completa con 1 (100 %) solo donde hubo trafico.
+      - record: andys:disponibilidad:ratio2m
+        expr: |
+          1 - (andys:errores_5xx:rate2m / andys:peticiones:rate2m)
+          or (andys:peticiones:rate2m * 0 + 1)
+      # Latencia p95 por plataforma con el histograma de cada API.
+      - record: andys:latencia_p95_segundos:2m
+        expr: histogram_quantile(0.95, sum by (servicio, le) (rate(http_request_duration_seconds_bucket{route!~"/health|/metrics"}[2m])))
+      # Latencia p95 del proveedor externo, medida desde Pagos (dependencia).
+      - record: andys:proveedor_p95_segundos:2m
+        expr: histogram_quantile(0.95, sum by (le) (rate(dependencia_request_duration_seconds_bucket{destino="gateway-externo"}[2m])))
+
+  - name: andys-negocio
+    rules:
+      - record: andys:agenda_solicitados:rate2m
+        expr: sum(rate(agendamientos_solicitados_total[2m]))
+      - record: andys:agenda_confirmados:rate2m
+        expr: sum(rate(agendamientos_confirmados_total[2m]))
+      # SLI de negocio de Agenda. Es LA metrica que habria detectado el incidente
+      # a las 10:14 en vez de las 13:20.
+      - record: andys:agenda_exito:ratio2m
+        expr: andys:agenda_confirmados:rate2m / andys:agenda_solicitados:rate2m
+      - record: andys:crm_creadas:rate2m
+        expr: sum(rate(oportunidades_creadas_total[2m]))
+      - record: andys:crm_vinculadas:rate2m
+        expr: sum(rate(oportunidades_vinculadas_total[2m]))
+      - record: andys:crm_vinculacion:ratio2m
+        expr: andys:crm_vinculadas:rate2m / andys:crm_creadas:rate2m
+      - record: andys:pagos_total:rate2m
+        expr: sum(rate(pagos_total[2m]))
+      - record: andys:pagos_fallidos:rate2m
+        expr: sum(rate(pagos_total{resultado!="aprobado"}[2m])) or (andys:pagos_total:rate2m * 0)
+      - record: andys:pagos_exito:ratio2m
+        expr: 1 - (andys:pagos_fallidos:rate2m / andys:pagos_total:rate2m)
+      # Misma razon en 5 minutos: con ~20 pagos por minuto, en 2 minutos bastan
+      # 3 o 4 rechazos normales para bajar de 90 %. La alerta usa 5 minutos para
+      # no confundir la variacion natural (~8 % de fallos) con un incidente.
+      - record: andys:pagos_exito:ratio5m
+        expr: 1 - ((sum(rate(pagos_total{resultado!="aprobado"}[5m])) or vector(0)) / sum(rate(pagos_total[5m])))
+
+  # ---------------------------------------------------------------------------
+  # Valorizacion de perdidas en CLP por minuto (accion AC-3).
+  # Valor esperado de cada evento perdido = margen bruto (1.332.000) x conversion.
+  # ---------------------------------------------------------------------------
+  - name: andys-perdidas
+    rules:
+      # Agenda: agendamientos pedidos que no se guardaron x 279.720 CLP.
+      - record: andys:perdida_agenda_clp:por_minuto
+        expr: clamp_min(andys:agenda_solicitados:rate2m - andys:agenda_confirmados:rate2m, 0) * 60 * 279720
+      # CRM: oportunidades sin cliente x 186.480 CLP.
+      - record: andys:perdida_crm_clp:por_minuto
+        expr: clamp_min(andys:crm_creadas:rate2m - andys:crm_vinculadas:rate2m, 0) * 60 * 186480
+      # Pagos: solo lo que excede la tasa normal de rechazo (4 %), por la
+      # probabilidad de abandono observada (22 %), por 1.132.200 CLP.
+      - record: andys:perdida_pagos_clp:por_minuto
+        expr: clamp_min(andys:pagos_fallidos:rate2m - 0.04 * andys:pagos_total:rate2m, 0) * 60 * 0.22 * 1132200
+      - record: andys:perdida_total_clp:por_minuto
+        expr: |
+          (andys:perdida_agenda_clp:por_minuto or vector(0))
+          + (andys:perdida_crm_clp:por_minuto or vector(0))
+          + (andys:perdida_pagos_clp:por_minuto or vector(0))
+
+  # ---------------------------------------------------------------------------
+  # Alertas: umbral = SLO, no un valor observado en la simulacion. El "for"
+  # exige que la violacion se sostenga (2 a 3 evaluaciones) para no alertar por
+  # una sola peticion lenta.
+  # ---------------------------------------------------------------------------
+  - name: andys-alertas
+    rules:
+      - alert: AgendaConfirmacionBajoSLO
+        expr: andys:agenda_exito:ratio2m < 0.99
+        for: 2m
+        labels: { severidad: critica, plataforma: agenda }
+        annotations:
+          resumen: "Agenda confirma {{ $value | humanizePercentage }} de lo solicitado (SLO 99 %)"
+      - alert: CRMVinculacionBajoSLO
+        expr: andys:crm_vinculacion:ratio2m < 0.99
+        for: 2m
+        labels: { severidad: alta, plataforma: crm }
+        annotations:
+          resumen: "Solo {{ $value | humanizePercentage }} de las oportunidades queda con cliente (SLO 99 %)"
+      - alert: PagosExitoBajoSLO
+        expr: andys:pagos_exito:ratio5m < 0.90
+        for: 1m
+        labels: { severidad: critica, plataforma: pagos }
+        annotations:
+          resumen: "Exito de pagos en {{ $value | humanizePercentage }} (SLO 90 %)"
+      - alert: LatenciaP95SobreSLO
+        expr: andys:latencia_p95_segundos:2m > 2
+        for: 3m
+        labels: { severidad: alta }
+        annotations:
+          resumen: "p95 de {{ $labels.servicio }} en {{ $value | humanizeDuration }} (SLO corporativo 2 s)"
+      - alert: LatenciaP95SobreObjetivoInterno
+        expr: andys:latencia_p95_segundos:2m > 1
+        for: 3m
+        labels: { severidad: media }
+        annotations:
+          resumen: "p95 de {{ $labels.servicio }} en {{ $value | humanizeDuration }} (objetivo interno 1 s)"
+      - alert: ProveedorPagosLento
+        expr: andys:proveedor_p95_segundos:2m > 2
+        for: 2m
+        labels: { severidad: alta, plataforma: pagos }
+        annotations:
+          resumen: "El proveedor externo responde en {{ $value | humanizeDuration }} (p95)"
+      - alert: PlataformaSinMetricas
+        expr: up{job="andys-plataformas"} == 0
+        for: 1m
+        labels: { severidad: critica }
+        annotations:
+          resumen: "Prometheus no puede leer /metrics de {{ $labels.instance }}"
+      - alert: CPUInstanciaAlta
+        expr: 1 - avg(rate(node_cpu_seconds_total{mode="idle"}[2m])) > 0.80
+        for: 5m
+        labels: { severidad: media }
+        annotations:
+          resumen: "CPU de la instancia en {{ $value | humanizePercentage }}"
