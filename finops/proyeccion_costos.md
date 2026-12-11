@@ -57,3 +57,19 @@ Supuesto: la pérdida de cada falla es proporcional al tiempo de exposición. Co
 - **Retorno:** CLP 96.877.679 / CLP 3.777.048 anuales = **25,6 veces** en un solo incidente.
 - **Punto de equilibrio:** basta con evitar el **2,4 %** de un incidente como el INC-2026-1114 para pagar un año de observabilidad.
 - **Por minuto:** la falla de Agenda costó CLP 273.683 por minuto (76.083.840 / 278). Un mes de observabilidad (CLP 314.754) equivale a **1 min 9 s** de esa falla.
+
+## 5. Control del gasto: presupuesto en AWS Budgets
+
+La proyección de la sección 2 se transforma en un control activo. `infraestructura/desplegar.sh` (paso 8) crea el presupuesto `AndysMotors-Observabilidad-Mensual`:
+
+| Parámetro | Valor | Por qué |
+|---|---|---|
+| Límite | USD 331,32 al mes | Es el costo mensual proyectado de la observabilidad |
+| Filtro | etiqueta `Proyecto = andysmotors-observabilidad` | Solo cuenta lo que pertenece a esta solución |
+| Aviso 1 | gasto **real** > 80 % | Deja margen para actuar antes de pasarse, por ejemplo bajar el nivel de log de una plataforma ruidosa |
+| Aviso 2 | gasto **pronosticado** > 100 % | Avisa a mitad de mes si la tendencia lleva a superar el límite |
+| Etiquetas | las 5 de la taxonomía (`Plataforma = compartida`) | El presupuesto también queda atribuido |
+
+Evidencia: [`evidencias/capturas/21_presupuesto_aws_budgets.png`](../evidencias/capturas/21_presupuesto_aws_budgets.png).
+
+Limitación del laboratorio: la cuenta de Learner Lab no puede activar etiquetas como *cost allocation tags* (`AccessDeniedException: Linked account doesn't have access to cost allocation tags`). El filtro por etiqueta queda configurado, pero empieza a contar en una cuenta real, después de activar `Proyecto`, `Plataforma` y `CentroDeCostos` una vez en la cuenta de pagos.
