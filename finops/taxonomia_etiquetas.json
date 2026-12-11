@@ -1,0 +1,20 @@
+{
+  "_descripcion": "Taxonomia FinOps de Andys Motors (continuidad de la EP4). Claves en PascalCase sin tildes; valores en minusculas de una lista cerrada.",
+  "Entorno":        {"obligatoria": true, "valores": ["produccion", "staging", "desarrollo", "laboratorio"], "pregunta": "En que etapa vive el recurso y que SLO le aplica"},
+  "Responsable":    {"obligatoria": true, "valores": ["sre@andysmotors.cl", "ventas-ti@andysmotors.cl", "pagos-ti@andysmotors.cl", "web@andysmotors.cl"], "pregunta": "Quien atiende la alerta o justifica el gasto (correo de equipo, nunca de una persona)"},
+  "CentroDeCostos": {"obligatoria": true, "valores": ["cc-100-comercial", "cc-200-finanzas", "cc-300-ti-plataforma", "cc-400-marketing"], "pregunta": "Que area paga"},
+  "Proyecto":       {"obligatoria": true, "valores": ["andysmotors-core", "andysmotors-observabilidad", "andysmotors-expansion-sucursales"], "pregunta": "Que iniciativa justifica su existencia"},
+  "Plataforma":     {"obligatoria": true, "valores": ["web", "crm", "stock", "agenda", "pagos", "compartida"], "pregunta": "Que sistema del negocio soporta ('compartida' para recursos transversales)"},
+  "_aplicacion_en_la_eft": {
+    "instancia EC2 andysmotors-eft (+ volumen EBS + interfaz de red)": "Plataforma=compartida",
+    "security group andysmotors-eft-sg": "Plataforma=compartida",
+    "log group /andysmotors/plataformas": "Plataforma=compartida",
+    "log group /andysmotors/pagos": "Plataforma=pagos",
+    "topico SNS andysmotors-alertas": "Plataforma=compartida",
+    "alarma AndysMotors-Agenda-NoPersiste": "Plataforma=agenda",
+    "alarma AndysMotors-CRM-OportunidadesHuerfanas": "Plataforma=crm",
+    "alarmas AndysMotors-Pagos-ExitoBajoSLO y AndysMotors-Pagos-Lentos": "Plataforma=pagos",
+    "dashboard AndysMotors-INC-2026-1114-Unificado": "Plataforma=compartida",
+    "_valores_comunes": "Entorno=laboratorio, Responsable=sre@andysmotors.cl, CentroDeCostos=cc-300-ti-plataforma, Proyecto=andysmotors-observabilidad"
+  }
+}
