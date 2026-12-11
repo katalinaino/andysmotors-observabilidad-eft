@@ -1,0 +1,92 @@
+# =============================================================================
+# Stack de monitoreo Open Source de Andys Motors (AC-1, AC-2, AC-3)
+# -----------------------------------------------------------------------------
+# Corre en la MISMA instancia EC2 que el entorno del caso (Manual 1 del docente).
+# Decision de red: los tres contenedores usan network_mode: host.
+#   - Prometheus llega a las plataformas por localhost:8081-8086, 8404 y 9100,
+#     igual que se verifican en el manual, sin acoplarse al nombre de la red
+#     interna de Docker del entorno del caso.
+#   - node_exporter ve las interfaces y discos REALES de la instancia (con red
+#     bridge veria las del contenedor).
+#   - Grafana llega a Prometheus por localhost:9090 y al servicio de metadatos de
+#     EC2 para usar el rol de la instancia en el datasource de CloudWatch.
+# Con network_mode: host no se declaran "ports": los puertos 9090 y 3000 se
+# protegen en el Security Group (solo la IP del equipo de soporte).
+# =============================================================================
+services:
+  prometheus:
+    image: prom/prometheus:v2.55.1          # version fija: el laboratorio es reproducible
+    container_name: andys-prometheus
+    restart: unless-stopped                 # vuelve solo si la instancia se reinicia
+    network_mode: host
+    user: "0"                               # escribe en el volumen sin problemas de permisos
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # Rotacion de datos (IL 2.1): se conserva lo que ocurra primero entre
+      # 15 dias o 5 GB. 15 dias cubren dos semanas de comparacion; el SLO mensual
+      # se reporta desde CloudWatch (30 dias) y no desde Prometheus.
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=5GB
+      - --web.enable-lifecycle             # permite recargar la config con POST /-/reload
+    volumes:
+      - ../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../prometheus/reglas_andysmotors.yml:/etc/prometheus/reglas_andysmotors.yml:ro
+      - datos_prometheus:/prometheus
+
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    container_name: andys-node-exporter
+    restart: unless-stopped
+    network_mode: host
+    pid: host                               # ve los procesos del host, no del contenedor
+    command:
+      - --path.rootfs=/host                 # metricas del sistema de archivos REAL de la EC2
+      - --web.listen-address=:9100
+    volumes:
+      - /:/host:ro,rslave
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: andys-grafana
+    restart: unless-stopped
+    network_mode: host
+    user: "0"
+    environment:
+      # La clave del administrador NO esta en el repositorio: la genera el
+      # user_data en /home/ec2-user/grafana_admin.txt y llega por este .env.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?define GRAFANA_ADMIN_PASSWORD}
+      # Acceso de solo lectura sin usuario, para la gerencia y para grabar las
+      # evidencias. Seguro porque el puerto 3000 solo esta abierto a una IP.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_DEFAULT_THEME: dark
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/02_negocio.json
+      GF_DATE_FORMATS_DEFAULT_TIMEZONE: America/Santiago
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      # Renderizado de imagenes de los dashboards (evidencias GIF): Grafana
+      # delega en el contenedor "renderer", publicado en el 8091 del host (el
+      # 8081 lo usa el sitio web). El renderer vuelve a Grafana por el host.
+      GF_RENDERING_SERVER_URL: http://localhost:8091/render
+      GF_RENDERING_CALLBACK_URL: http://host.docker.internal:3000/
+    volumes:
+      - ../grafana/provisioning:/etc/grafana/provisioning:ro   # datasources y proveedor de dashboards
+      - ../grafana/dashboards:/var/lib/grafana/dashboards:ro    # los 3 dashboards como codigo
+      - datos_grafana:/var/lib/grafana/data
+
+  # Grafana Image Renderer: Chromium sin pantalla que convierte un dashboard en
+  # PNG. Lo usa infraestructura/grabar_evidencias.py para grabar los GIF de los
+  # tres dashboards mientras corre la simulacion (cuadros con hora real).
+  renderer:
+    image: grafana/grafana-image-renderer:latest
+    container_name: andys-grafana-renderer
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8091:8081"               # solo accesible desde la propia instancia
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # para llegar a Grafana (network_mode: host)
+
+volumes:
+  datos_prometheus:
+  datos_grafana:
