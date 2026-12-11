@@ -1,0 +1,12 @@
+# Proveedor de dashboards: carga los JSON de /var/lib/grafana/dashboards
+# (carpeta grafana/dashboards del repositorio) en la carpeta "Andys Motors - EFT".
+apiVersion: 1
+providers:
+  - name: andysmotors-eft
+    folder: Andys Motors - EFT
+    type: file
+    disableDeletion: true          # nadie borra un dashboard del plan de mejora por error
+    allowUiUpdates: false          # la fuente de verdad es el repositorio (dashboards como codigo)
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards
