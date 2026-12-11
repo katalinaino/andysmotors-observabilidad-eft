@@ -24,6 +24,8 @@ Sí utilicé herramientas de IA en esta evaluación.
 4. "lo puedes hacer completo tu porfavor?"
 5. "pero no era ese laboratorio, sale el trabajo anterior de veterinaria y sus servicios en la evidencia?" (para cambiar al Learner Lab [183310]).
 6. "ya inicie sesion en github" (para que creara y subiera este repositorio).
+7. "puedes seguir porfavor?" (para terminar de subir el repositorio y armar la presentación).
+8. "puedes revisar que no falte nada en la evaluacion porfavor?" (revisión contra la pauta, que agregó la secuencia de trazabilidad, el presupuesto de AWS Budgets y la explicación de los JSON).
 
 Claude operó mi navegador para el despliegue en AWS (CloudShell), la confirmación de la suscripción SNS, las capturas y la creación de este repositorio. Las imágenes de los dashboards las generó el Grafana Image Renderer en la instancia.
 
@@ -205,7 +207,7 @@ Detalle de las consultas de Logs Insights (errores por plataforma y minuto, desc
 |---|---|---|---|
 | `AndysMotors-Agenda-NoPersiste` (crítica) | `100 × AgendamientosDescartados / AgendamientosSolicitados` (Metric Math, 1 min) | `> 1 %` en **2 de 3** minutos | SLO 99 % → tolerancia 1 %. Con presupuesto de 180 min/mes, detectar en ≤ 3 min consume < 2 % del presupuesto. "2 de 3" evita alertar por un descarte aislado sin esperar 3 minutos completos |
 | `AndysMotors-CRM-OportunidadesHuerfanas` (alta) | `100 × OportunidadesHuerfanas / OportunidadesCreadas` | `> 1 %` en 2 de 3 minutos | SLO 99 % |
-| `AndysMotors-Pagos-ExitoBajoSLO` (crítica) | `100 × PagosFallidos / PagosProcesados`, solo si hubo ≥ 5 pagos en el minuto | `> 10 %` en **2 de 2** minutos | SLO 90 %. El mínimo de 5 pagos evita que 1 rechazo en 2 intentos (50 %) dispare la alarma. El 4 % de rechazo normal queda muy por debajo del umbral |
+| `AndysMotors-Pagos-ExitoBajoSLO` (crítica) | `100 × PagosFallidos / PagosProcesados`, solo si hubo ≥ 5 pagos en el minuto | `> 10 %` en **3 de 3** minutos | SLO 90 %. El mínimo de 5 pagos evita que 1 rechazo en 2 intentos (50 %) dispare la alarma. El 4 % de rechazo normal queda muy por debajo del umbral |
 | `AndysMotors-Pagos-Lentos` (alta) | promedio de `PagosDuracionMs` | `> 2.000 ms` en 2 de 3 minutos | SLO corporativo de latencia (2 s) |
 
 **Ajuste a la alarma de pagos durante la prueba corta.** En la prueba previa (velocidad ×30) vi que el simulador, en operación normal, ya tiene cerca de un 8 % de pagos fallidos: un 4 % de rechazos normales, como dice el post-mortem, más errores del proveedor. Con unos 20 pagos por minuto, un solo minuto supera el 10 % por simple variación aleatoria. No cambié el umbral, que sigue siendo el SLO de 90 %. Lo que cambié fue cuánto tiempo debe sostenerse: **3 de 3 minutos** en CloudWatch y una ventana de **5 minutos** en la alerta de Prometheus (`andys:pagos_exito:ratio5m`). El ajuste quedó aplicado a las 01:24, antes de que comenzaran las fallas de pagos de la corrida completa.
@@ -220,6 +222,23 @@ Todas usan `TreatMissingData = notBreaching` (sin tráfico no hay falla de negoc
 ![Correo de SNS recibido por soporte](evidencias/alarmas_sns/alerta_correo.jpg)
 
 El correo llegó a las 01:20:47, el mismo segundo en que la alarma pasó a `ALARM`. Las otras tres alarmas también notificaron (y avisaron la recuperación con `OK`).
+
+**Trazabilidad completa de la métrica personalizada (Agenda, corrida completa).** Este es el recorrido de un dato, desde la línea de log hasta el correo, con la hora de cada paso:
+
+| Paso | Qué ocurre | Hora | Evidencia |
+|---|---|---|---|
+| 1. Origen | Agenda escribe en su log JSON `"mensaje":"agendamiento descartado sin persistir"`, con `request_id`, cliente y sucursal. El CloudWatch Agent lo envía al log group `/andysmotors/plataformas` | primer evento 01:18:07 | [1_log_origen_agenda.png](evidencias/trazabilidad/1_log_origen_agenda.png) |
+| 2. Filtro métrico | El filtro `agenda-descartados` (`{ $.mensaje = "agendamiento descartado sin persistir" }`) suma 1 a `AndysMotors/AgendamientosDescartados` por cada línea | continuo | [2_filtro_metrico_agenda.png](evidencias/trazabilidad/2_filtro_metrico_agenda.png) |
+| 3. Métrica personalizada | `AgendamientosDescartados` pasa de 0 a igualar a `AgendamientosSolicitados`: se descarta todo lo que se pide | minuto 01:18 en adelante | [3_metrica_personalizada_agenda.png](evidencias/trazabilidad/3_metrica_personalizada_agenda.png) |
+| 4. Alarma | Metric Math `100 × descartados / solicitados` supera el 1 % en 2 de 3 minutos: la alarma pasa de `OK` a `ALARM` y ejecuta la acción SNS | 01:20:47 | [4_alarma_historial_sns.png](evidencias/trazabilidad/4_alarma_historial_sns.png) |
+| 5. Notificación | SNS `andysmotors-alertas` entrega el correo a soporte. Cuando la falla se apaga, la alarma vuelve a `OK` y avisa de nuevo | 01:20:47 (recuperación 02:07:47) | [alerta_correo.jpg](evidencias/alarmas_sns/alerta_correo.jpg) |
+
+![1. Línea de log de origen en CloudWatch Logs (Logs Insights)](evidencias/trazabilidad/1_log_origen_agenda.png)
+![2. Filtro métrico que convierte la línea en métrica](evidencias/trazabilidad/2_filtro_metrico_agenda.png)
+![3. Métrica personalizada: solicitados vs. descartados por minuto](evidencias/trazabilidad/3_metrica_personalizada_agenda.png)
+![4. Historial de la alarma: OK → ALARM y acción SNS ejecutada](evidencias/trazabilidad/4_alarma_historial_sns.png)
+
+El historial también muestra los disparos de la prueba corta (00:57:47 → 01:07:47), que confirmaron la cadena antes de la corrida completa.
 
 **Tiempos de detección medidos** (bitácora vs. primer disparo):
 
@@ -244,6 +263,16 @@ Volúmenes que generó la simulación en la hora del incidente: 3.077 agendamien
 **Etiquetado (AC-6).** Uso la misma taxonomía de mi EP4 ([`finops/taxonomia_etiquetas.json`](finops/taxonomia_etiquetas.json)): `Entorno`, `Responsable`, `CentroDeCostos`, `Proyecto` y `Plataforma`, con valores de una lista cerrada. `desplegar.sh` las aplica a **todos** los recursos que crea: instancia, volumen EBS, interfaz de red, Security Group, bucket S3 del kit, los dos log groups, el tópico SNS, las cuatro alarmas y el dashboard. `Plataforma` distingue lo compartido de lo que pertenece a agenda, CRM o pagos, para poder responder cuánto cuesta observar cada sistema.
 
 ![Auditoría de etiquetas](evidencias/capturas/20_etiquetas_auditoria.png)
+
+**Presupuesto y alarma de costos (IL 4.3).** Además de alarmar sobre el negocio, se vigila el gasto de la propia observabilidad. `desplegar.sh` crea en AWS Budgets el presupuesto `AndysMotors-Observabilidad-Mensual`:
+
+- **Límite:** USD 331,32 al mes, el costo proyectado más abajo.
+- **Filtro:** la etiqueta `Proyecto = andysmotors-observabilidad`, así solo se cuenta lo de esta solución.
+- **Avisos por correo:** uno cuando el gasto real supera el 80 % y otro cuando el pronóstico del mes supera el 100 %.
+
+El presupuesto lleva las mismas 5 etiquetas que el resto de los recursos. Así un aumento de ingesta de logs (el componente más caro) se detecta en el mes en curso y no en la factura. En Learner Lab, la cuenta no puede activar etiquetas como *cost allocation tags*: AWS responde `AccessDeniedException: Linked account doesn't have access to cost allocation tags`. Por eso el filtro por etiqueta queda listo, pero solo empieza a contar en una cuenta real, donde la etiqueta se activa una vez en la cuenta de pagos.
+
+![Presupuesto de AWS Budgets creado, con sus avisos y etiquetas](evidencias/capturas/21_presupuesto_aws_budgets.png)
 
 **Proyección financiera (AC-7)** (detalle en [`finops/proyeccion_costos.md`](finops/proyeccion_costos.md)):
 
@@ -308,7 +337,7 @@ Captura fija de los tres dashboards a las 01:45, con todas las fallas activas: [
 
 **La observabilidad implementada cambia la pregunta de "¿está vivo el servidor?" a "¿está ocurriendo lo que el negocio espera?".** El 14 de noviembre todas las señales técnicas estaban verdes mientras la agenda perdía el 100 % de lo que recibía. En la simulación, esa misma falla se vio en Grafana a los 38 segundos y llegó por correo a soporte a los 2 minutos y 40 segundos, sin que la CPU, los códigos HTTP ni HAProxy cambiaran. La métrica que lo detectó (agendamientos guardados frente a pedidos) existía desde antes del incidente. Lo que faltaba era recolectarla, compararla con un SLO y alertarla.
 
-**Las cuatro fallas de negocio se detectaron en menos de 3 minutos y medio, y la quinta (`db_lenta`) en menos de 4 en Prometheus.** Pasar de 3 h 08 min a unos 3 minutos de MTTD habría evitado, según la estimación de la sección 4.4, alrededor de CLP 96,9 millones del incidente (62,6 %). La plataforma cuesta CLP 3,78 millones al año. La relación costo-beneficio no depende de supuestos optimistas: basta con evitar el 2,5 % de un incidente como este para pagar el año.
+**Las cuatro fallas de negocio se detectaron en menos de 3 minutos y medio, y la quinta (`db_lenta`) en menos de 4 en Prometheus.** Pasar de 3 h 08 min a unos 3 minutos de MTTD habría evitado, según la estimación de la sección 4.4, alrededor de CLP 96,9 millones del incidente (62,6 %). La plataforma cuesta CLP 3,78 millones al año. La relación costo-beneficio no depende de supuestos optimistas: basta con evitar el 2,4 % de un incidente como este para pagar el año.
 
 **Cada herramienta cumple un rol.** Prometheus y Grafana calculan y muestran el negocio con detalle y sin costo por métrica. CloudWatch guarda los logs fuera del servidor, permite seguir una transacción por `request_id` y notifica sin servidores propios. Los umbrales salen de mis SLO (99 / 99 / 90 % y 1 s / 2 s), no de lo que mostró la simulación. Por eso siguen siendo válidos si el tráfico crece.
 
@@ -324,7 +353,7 @@ Captura fija de los tres dashboards a las 01:45, con todas las fallas activas: [
 ```text
 andysmotors-observabilidad-eft/
 ├── README.md                          ← este informe
-├── presentacion/                      ← PowerPoint de la defensa ejecutiva (12 diapositivas)
+├── presentacion/                      ← PowerPoint de la defensa ejecutiva (13 diapositivas)
 ├── infraestructura/
 │   ├── desplegar.sh                   ← crea todo desde CloudShell (logs, filtros, SNS, alarmas, S3, SG, EC2, dashboard, tags)
 │   ├── user_data.sh                   ← arranque de la EC2 (caso del docente + stack + agente + puente)
@@ -337,8 +366,10 @@ andysmotors-observabilidad-eft/
 │   └── consultas_promql.md            ← consultas de aislamiento de fallas
 ├── grafana/
 │   ├── provisioning/                  ← datasources (Prometheus y CloudWatch) y proveedor de dashboards
-│   └── dashboards/                    ← 01_infraestructura · 02_negocio · 03_costos_perdidas (JSON)
+│   ├── dashboards/                    ← 01_infraestructura · 02_negocio · 03_costos_perdidas (JSON)
+│   └── LEEME_dashboards.md            ← paneles, unidades y semáforos de cada dashboard
 ├── cloudwatch/
+│   ├── LEEME_filtros_alarmas_dashboard.md ← explicación campo por campo de los JSON
 │   ├── amazon-cloudwatch-agent.json   ← agente (explicado en LEEME_agente.md)
 │   ├── filtros_metricos.json          ← 8 filtros → namespace AndysMotors
 │   ├── alarmas/                       ← 4 alarmas (Metric Math) → SNS
@@ -351,6 +382,7 @@ andysmotors-observabilidad-eft/
 └── evidencias/
     ├── dashboards_dinamicos/          ← infraestructura.gif · negocio.gif · costos_finops.gif
     ├── alarmas_sns/                   ← alarma en ALARM y correo recibido
+    ├── trazabilidad/                  ← log → filtro → métrica → alarma (secuencia de Agenda)
     ├── capturas/                      ← Prometheus, PromQL, CloudWatch, etiquetas
     └── bitacora/                      ← bitácora CSV del simulador y tiempos de detección
 ```
