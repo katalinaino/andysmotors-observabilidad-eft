@@ -22,6 +22,7 @@ for f in pagos-procesados pagos-fallidos pagos-duracion; do
 echo "filtros metricos eliminados"
 CUENTA=$(aws sts get-caller-identity --query Account --output text)
 aws s3 rm "s3://andysmotors-eft-kit-$CUENTA" --recursive >/dev/null && aws s3api delete-bucket --bucket "andysmotors-eft-kit-$CUENTA" && echo "bucket del kit eliminado"
+aws budgets delete-budget --account-id "$CUENTA" --budget-name AndysMotors-Observabilidad-Mensual 2>/dev/null && echo "presupuesto eliminado"
 # Los log groups NO se borran: tienen retencion (30/90 dias) y expiran solos.
 # Para borrarlos de inmediato:
 #   aws logs delete-log-group --log-group-name /andysmotors/plataformas

@@ -18,6 +18,7 @@
 #   5. Bucket S3 con el kit + Security Group + EC2   -> AC-1, AC-2, AC-3
 #   6. Dashboard unificado de CloudWatch               -> AC-4
 #   7. Etiquetas FinOps en todos los recursos          -> AC-6
+#   8. Presupuesto mensual de AWS Budgets con avisos   -> AC-7 (IL 4.3)
 # =============================================================================
 set -euo pipefail
 
@@ -148,6 +149,25 @@ echo "   dashboard AndysMotors-INC-2026-1114-Unificado"
 # --- 7. Etiquetas en alarmas y dashboard (put-metric-alarm ya las trae; se reafirman) -
 aws cloudwatch tag-resource --resource-arn "arn:aws:cloudwatch::$CUENTA:dashboard/AndysMotors-INC-2026-1114-Unificado" \
   --tags $(etq_lista compartida)
+
+# --- 8. Presupuesto de costos (AWS Budgets) -------------------------------------------
+# Limite = costo mensual proyectado de la observabilidad (USD 331,32, ver
+# finops/proyeccion_costos.md). Avisa por correo al superar el 80 % del gasto real
+# y cuando el pronostico del mes supera el 100 %. Filtra por la etiqueta Proyecto,
+# asi solo cuenta lo que pertenece a la observabilidad y no el resto de la cuenta.
+# (En produccion la etiqueta debe estar activada como "cost allocation tag" en la
+# cuenta de pagos; en Learner Lab esa activacion esta bloqueada para la cuenta.)
+PRESUPUESTO=AndysMotors-Observabilidad-Mensual
+aws budgets describe-budget --account-id "$CUENTA" --budget-name "$PRESUPUESTO" >/dev/null 2>&1 || \
+aws budgets create-budget --account-id "$CUENTA" \
+  --budget '{"BudgetName":"'"$PRESUPUESTO"'","BudgetLimit":{"Amount":"331.32","Unit":"USD"},"TimeUnit":"MONTHLY","BudgetType":"COST","CostFilters":{"TagKeyValue":["user:Proyecto$andysmotors-observabilidad"]}}' \
+  --notifications-with-subscribers '[
+    {"Notification":{"NotificationType":"ACTUAL","ComparisonOperator":"GREATER_THAN","Threshold":80,"ThresholdType":"PERCENTAGE"},
+     "Subscribers":[{"SubscriptionType":"EMAIL","Address":"'"$CORREO"'"}]},
+    {"Notification":{"NotificationType":"FORECASTED","ComparisonOperator":"GREATER_THAN","Threshold":100,"ThresholdType":"PERCENTAGE"},
+     "Subscribers":[{"SubscriptionType":"EMAIL","Address":"'"$CORREO"'"}]}]'
+aws budgets tag-resource --resource-arn "arn:aws:budgets::$CUENTA:budget/$PRESUPUESTO" --resource-tags $(etq_lista compartida)
+echo "   presupuesto $PRESUPUESTO (USD 331,32/mes, avisos 80 % real y 100 % pronosticado)"
 
 cat <<FIN
 
