@@ -4,6 +4,8 @@
 Katalina Inostroza Arancibia · Sección ADY1103_002D · Docente: Andrés Sánchez Ossandón
 Rol en el caso: Ingeniera de Observabilidad e Infraestructura
 
+Presentación ejecutiva para la defensa oral (Parte II): [`presentacion/EFT_ADY1103_Presentacion_AndysMotors.pptx`](presentacion/EFT_ADY1103_Presentacion_AndysMotors.pptx)
+
 ---
 
 ## Declaración de uso de Inteligencia Artificial
@@ -322,6 +324,7 @@ Captura fija de los tres dashboards a las 01:45, con todas las fallas activas: [
 ```text
 andysmotors-observabilidad-eft/
 ├── README.md                          ← este informe
+├── presentacion/                      ← PowerPoint de la defensa ejecutiva (12 diapositivas)
 ├── infraestructura/
 │   ├── desplegar.sh                   ← crea todo desde CloudShell (logs, filtros, SNS, alarmas, S3, SG, EC2, dashboard, tags)
 │   ├── user_data.sh                   ← arranque de la EC2 (caso del docente + stack + agente + puente)
