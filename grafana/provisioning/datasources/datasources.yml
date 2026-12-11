@@ -1,0 +1,20 @@
+# Datasources provisionados: Grafana arranca ya conectado, sin pasos manuales.
+apiVersion: 1
+datasources:
+  # Prometheus local (misma instancia, network_mode: host).
+  - name: Prometheus Andys Motors
+    uid: prometheus-andys          # el uid fijo es el que usan los JSON de los dashboards
+    type: prometheus
+    access: proxy                  # las consultas salen desde el servidor de Grafana
+    url: http://localhost:9090
+    isDefault: true
+    jsonData:
+      timeInterval: 15s            # igual al scrape_interval: $__rate_interval queda bien calculado
+      httpMethod: POST
+  # CloudWatch, para mostrar en el dashboard de Costos el volumen real de logs.
+  - name: CloudWatch Andys Motors
+    uid: cloudwatch-andys
+    type: cloudwatch
+    jsonData:
+      authType: default            # rol de la instancia (LabInstanceProfile): sin llaves en el repo
+      defaultRegion: us-east-1
