@@ -1,0 +1,70 @@
+{
+  "AlarmName": "AndysMotors-Pagos-ExitoBajoSLO",
+  "AlarmDescription": "[CRITICA] SLO Pagos >= 90 %: mas del 10 % de los intentos de pago fallo (rechazo o error) durante 3 minutos seguidos, con al menos 5 intentos por minuto. Revisar el proveedor externo.",
+  "Metrics": [
+    {
+      "Id": "procesados",
+      "MetricStat": {
+        "Metric": {
+          "Namespace": "AndysMotors",
+          "MetricName": "PagosProcesados"
+        },
+        "Period": 60,
+        "Stat": "Sum"
+      },
+      "ReturnData": false
+    },
+    {
+      "Id": "fallidos",
+      "MetricStat": {
+        "Metric": {
+          "Namespace": "AndysMotors",
+          "MetricName": "PagosFallidos"
+        },
+        "Period": 60,
+        "Stat": "Sum"
+      },
+      "ReturnData": false
+    },
+    {
+      "Id": "pct",
+      "Expression": "IF(procesados >= 5, 100 * fallidos / procesados, 0)",
+      "Label": "% pagos fallidos",
+      "ReturnData": true
+    }
+  ],
+  "Threshold": 10.0,
+  "ComparisonOperator": "GreaterThanThreshold",
+  "EvaluationPeriods": 3,
+  "DatapointsToAlarm": 3,
+  "TreatMissingData": "notBreaching",
+  "Tags": [
+    {
+      "Key": "Entorno",
+      "Value": "laboratorio"
+    },
+    {
+      "Key": "Responsable",
+      "Value": "sre@andysmotors.cl"
+    },
+    {
+      "Key": "CentroDeCostos",
+      "Value": "cc-300-ti-plataforma"
+    },
+    {
+      "Key": "Proyecto",
+      "Value": "andysmotors-observabilidad"
+    },
+    {
+      "Key": "Plataforma",
+      "Value": "pagos"
+    }
+  ],
+  "ActionsEnabled": true,
+  "AlarmActions": [
+    "__SNS_TOPIC_ARN__"
+  ],
+  "OKActions": [
+    "__SNS_TOPIC_ARN__"
+  ]
+}

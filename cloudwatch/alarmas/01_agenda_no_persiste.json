@@ -1,0 +1,70 @@
+{
+  "AlarmName": "AndysMotors-Agenda-NoPersiste",
+  "AlarmDescription": "[CRITICA] SLO Agenda >= 99 %: mas del 1 % de los agendamientos pedidos no se guardo en la BD durante 2 de los ultimos 3 minutos. Revisar despliegues recientes de Agenda (INC-2026-1114). Runbook: README seccion 4.3.",
+  "Metrics": [
+    {
+      "Id": "solicitados",
+      "MetricStat": {
+        "Metric": {
+          "Namespace": "AndysMotors",
+          "MetricName": "AgendamientosSolicitados"
+        },
+        "Period": 60,
+        "Stat": "Sum"
+      },
+      "ReturnData": false
+    },
+    {
+      "Id": "descartados",
+      "MetricStat": {
+        "Metric": {
+          "Namespace": "AndysMotors",
+          "MetricName": "AgendamientosDescartados"
+        },
+        "Period": 60,
+        "Stat": "Sum"
+      },
+      "ReturnData": false
+    },
+    {
+      "Id": "pct",
+      "Expression": "IF(solicitados > 0, 100 * descartados / solicitados, 0)",
+      "Label": "% agendamientos no guardados",
+      "ReturnData": true
+    }
+  ],
+  "Threshold": 1.0,
+  "ComparisonOperator": "GreaterThanThreshold",
+  "EvaluationPeriods": 3,
+  "DatapointsToAlarm": 2,
+  "TreatMissingData": "notBreaching",
+  "Tags": [
+    {
+      "Key": "Entorno",
+      "Value": "laboratorio"
+    },
+    {
+      "Key": "Responsable",
+      "Value": "sre@andysmotors.cl"
+    },
+    {
+      "Key": "CentroDeCostos",
+      "Value": "cc-300-ti-plataforma"
+    },
+    {
+      "Key": "Proyecto",
+      "Value": "andysmotors-observabilidad"
+    },
+    {
+      "Key": "Plataforma",
+      "Value": "agenda"
+    }
+  ],
+  "ActionsEnabled": true,
+  "AlarmActions": [
+    "__SNS_TOPIC_ARN__"
+  ],
+  "OKActions": [
+    "__SNS_TOPIC_ARN__"
+  ]
+}
